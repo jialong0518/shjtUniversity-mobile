@@ -1,7 +1,6 @@
 import axios from 'axios'
 import { Toast } from 'vant'
-import store from '@/store'
-import { getToken } from '@/utils/auth'
+import router from '@/router'
 
 // create an axios instance
 const service = axios.create({
@@ -12,72 +11,86 @@ const service = axios.create({
   timeout: 5000 // request timeout
 })
 
+function isPlainObject (val) {
+  return Object.prototype.toString.call(val) === '[object Object]'
+}
+
+// 防止多个请求同时 401 时重复提示/跳转
+let redirectingToLogin = false
+
+function handleUnauthorized (msg) {
+  if (redirectingToLogin) return
+  redirectingToLogin = true
+  // 清理本系统会话，避免复用失效身份
+  sessionStorage.clear()
+  Toast.fail({
+    message: msg || '登录已失效或无访问权限，请重新登录或联系管理员',
+    duration: 2000
+  })
+  const current = router.currentRoute
+  if (!current || current.path !== '/login') {
+    router.replace('/login').catch(() => {})
+  }
+  setTimeout(() => { redirectingToLogin = false }, 2000)
+}
+
 // request interceptor
 service.interceptors.request.use(
   config => {
-    // do something before request is sent
-    config.headers['uid'] = sessionStorage.getItem("uid");
-    if (store.getters.token) {
-      config.headers['X-Token'] = getToken()
+    const uid = sessionStorage.getItem('uid')
+    const token = sessionStorage.getItem('token')
+    // 专家令牌原文放在 Authorization 中，由服务端确定身份
+    if (token) {
+      config.headers['Authorization'] = token
     }
-    if(sessionStorage.getItem("uid")) {
-      config.data['uid'] = Number(sessionStorage.getItem("uid"));
+    if (uid) {
+      config.headers['uid'] = uid
+      // 兼容旧接口：仅在请求体为普通对象时附加 uid（服务端不以此作为身份依据）
+      if (isPlainObject(config.data)) {
+        config.data.uid = Number(uid)
+      }
     }
     return config
   },
-  error => {
-    // do something with request error
-    console.log(error, 'err') // for debug
-    return Promise.reject(error)
-  }
+  error => Promise.reject(error)
 )
 
 // response interceptor
 service.interceptors.response.use(
-  /**
-   * If you want to get http information such as headers or status
-   * Please return  response => response
-  */
-
-  /**
-   * Determine the request status by custom code
-   * Here is just an example
-   * You can also judge the status by HTTP Status Code
-   */
   response => {
     const res = response.data
-
-    // if the custom code is not 20000, it is judged as an error.
-    if (res.code !== 0) {
-      // 50008: Illegal token; 50012: Other clients logged in; 50014: Token expired;
-      if (res.code === 50008 || res.code === 50012 || res.code === 50014) {
-        // to re-login
-        Toast.confirm('You have been logged out, you can cancel to stay on this page, or log in again', 'Confirm logout', {
-          confirmButtonText: 'Re-Login',
-          cancelButtonText: 'Cancel',
-          type: 'warning'
-        }).then(() => {
-          // store.dispatch('user/resetToken').then(() => {
-          //   location.reload()
-          // })
-        })
-      }
+    // HTTP 200 不等于业务成功，必须判断业务 code
+    if (!res || res.code !== 0) {
+      const msg = (res && res.msg) || '操作失败，请稍后重试'
       Toast.fail({
-        message: res.msg,
+        message: msg,
         duration: 1.5 * 1000
       })
-      return Promise.reject(new Error(res.msg || 'Error'))
-    } else {
-      return res
+      return Promise.reject(new Error(msg))
     }
+    return res
   },
   error => {
-    console.log('err' + error) // for debug
+    const status = error.response && error.response.status
+    if (status === 401) {
+      handleUnauthorized()
+      const err = new Error('登录已失效或无访问权限')
+      err.isAuthError = true
+      return Promise.reject(err)
+    }
+    let message = '网络异常，请稍后重试'
+    if (error.code === 'ECONNABORTED') {
+      message = '请求超时，请稍后重试'
+    } else if (status === 403) {
+      message = '访问被拒绝'
+    } else if (status) {
+      message = '服务异常，请稍后重试'
+    }
     Toast.fail({
-      message: error.message,
+      message,
       duration: 1.5 * 1000
     })
-    return Promise.reject(error)
+    return Promise.reject(new Error(message))
   }
 )
 

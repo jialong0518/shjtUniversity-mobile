@@ -14,7 +14,8 @@ router.beforeEach(async (to, from, next) => {
   // const hasToken = getToken()
   const hasToken = sessionStorage.getItem("uid")
   const date = sessionStorage.getItem("date")
-  if (!hasToken || !date) {
+  const token = sessionStorage.getItem("token")
+  if (!hasToken || !date || !token) {
     if(to.path.indexOf('login') === -1){
       next(`/login`)
         // window.location.href= `${window.location.protocol}//${window.location.host}/#/login`

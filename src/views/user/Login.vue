@@ -39,7 +39,8 @@ export default {
       code: '',
       loginWay: 'password',
       passwordType: 'password',
-      phoneNumberError: ''
+      phoneNumberError: '',
+      loginLoading: false
     }
   },
   methods: {
@@ -60,40 +61,42 @@ export default {
       this.password = this.code = ''
       this.loginWay = this.loginWay === 'password' ? 'verifyCode' : 'password'
     },
-    async handleLogin () {
-        console.log('222')
-
-      // const data = {
-      //   phoneNumber: this.phoneNumber,
-      //   password: this.password,
-      //   $router: this.$router,
-      //   $route: this.$route
-      // }
-      // let res = await login({username: this.phoneNumber,
-      //   password: this.password})
-      //   console.log(res)
-      login({username: this.phoneNumber,
-        password: this.password}).then(r => {
-          if(r.code === 1) {
-            console.log(r)
-            return
-          }
-        sessionStorage.setItem("uid",r.data.uid)
-        sessionStorage.setItem("uuid",r.data.uuid)
-        sessionStorage.setItem("date",r.data.date)
-        sessionStorage.setItem("phone",r.data.phone)
-        sessionStorage.setItem("name",r.data.name)
-        sessionStorage.setItem("commitment",r.data.commitment)
-        sessionStorage.setItem("ifupdpassword",r.data.ifupdpassword)
-        this.$router.push({ path:  '/' })
-      })
-      .catch((e) => {
-      });
-      // this.$router.push({ path: '/article1' })
-      // this.login(data)
-      // sessionStorage.getItem("uid")
+    // 保存同一次登录返回的专家会话；令牌缺失视为登录失败
+    saveSession (data, ifupdpassword) {
+      const token = data && typeof data.token === 'string' ? data.token : ''
+      if (!token.trim()) {
+        Toast.fail('登录失败，请稍后重试或联系管理员')
+        return false
+      }
+      // 切换身份前清理上一会话
+      sessionStorage.clear()
+      sessionStorage.setItem("token", token)
+      sessionStorage.setItem("uid", data.uid)
+      sessionStorage.setItem("uuid", data.uuid)
+      sessionStorage.setItem("date", data.date)
+      sessionStorage.setItem("phone", data.phone)
+      sessionStorage.setItem("name", data.name)
+      sessionStorage.setItem("commitment", data.commitment)
+      sessionStorage.setItem("ifupdpassword", ifupdpassword)
+      return true
     },
-    
+    handleLogin () {
+      if (this.loginLoading) return
+      // 密码按原样提交，不做修剪或大小写转换
+      if (!this.phoneNumber.trim() || !this.password) {
+        Toast.fail('请输入学工号和密码')
+        return
+      }
+      this.loginLoading = true
+      login({ username: this.phoneNumber, password: this.password })
+        .then(r => {
+          this.loginLoading = false
+          if (this.saveSession(r.data, r.data.ifupdpassword)) {
+            this.$router.push({ path: '/' })
+          }
+        })
+        .catch(() => { this.loginLoading = false })
+    },
     // ...mapActions({
     //   login: 'user/login'
     // })
@@ -108,21 +111,12 @@ export default {
       urlArr = urlArr[1].split('#/login')[0];
       window.location.href = `https://expert.sjtu.edu.cn/jdexpert/mob/index.html#/login?code=${urlArr}`
     }
-    console.log(this.$route.query.code)
     if(this.$route.query.code){
       goEmpower({code: this.$route.query.code})
       .then(r => {
-        if(r.code === 1) {
-            return
-          }
-        sessionStorage.setItem("uid",r.data.uid)
-        sessionStorage.setItem("date",r.data.date)
-        sessionStorage.setItem("phone",r.data.phone)
-        sessionStorage.setItem("uuid",r.data.uuid)
-        sessionStorage.setItem("name",r.data.name)
-        sessionStorage.setItem("commitment",r.data.commitment)
-        sessionStorage.setItem("ifupdpassword",'1')
-        this.$router.push({ path:  '/' })
+        if (this.saveSession(r.data, '1')) {
+          this.$router.push({ path:  '/' })
+        }
       })
       .catch(() => {});
     }

@@ -7,9 +7,9 @@
         <van-list
           v-model="loading"
           :finished="finished"
-          finished-text="没有更多了"
+          :finished-text="tableData.length ? '没有更多了' : '暂无记录'"
           :error.sync="error"
-          error-text="暂无记录"
+          error-text="加载失败，点击重试"
           @load="getTableData"
         >
           <div style="margin-top:10px;margin-bottom:10px;" :key="index" v-for="(item, index) in tableData">
@@ -210,6 +210,7 @@
         <van-field
           v-model="oldpassword"
           name="passwordOld"
+          type="password"
           label="原密码"
           placeholder="原密码"
           :rules="[{ required: true, message: '请填写原密码' }]"
@@ -217,6 +218,7 @@
         <van-field
           v-model="newpassword"
           name="passwordNew"
+          type="password"
           label="新密码"
           placeholder="新密码"
           :rules="[{ required: true, message: '请填写新密码' }]"
@@ -224,6 +226,7 @@
         <van-field
           v-model="confirmpassword"
           name="confirmpassword"
+          type="password"
           label="确认密码"
           placeholder="确认密码"
           :rules="[{ validator, message: '两次输入密码不一致' }]"
@@ -271,6 +274,7 @@ export default {
       uid: sessionStorage.getItem("uid"),
       userObj: {},
       userInforShow: false,
+      submitting: false,
     }
   },
   components: {
@@ -294,25 +298,34 @@ export default {
   },
   methods: {
     signRead(){
+      if (this.submitting) return
+      this.submitting = true
       expertsignin({
         "fid": Number(this.fid),
-      }).then(r => {
-          console.log(r)
-          if(r.code !== 0) {
-            return
-          }
-          this.page = 0;
-          this.tableData = [];
-          this.getTableData();
+      }).then(() => {
+          this.submitting = false
           this.nbaShow = false;
+          this.reloadTable();
       })
-      .catch(() => {});
+      .catch(() => { this.submitting = false });
+    },
+    reloadTable() {
+      this.page = 0;
+      this.tableData = [];
+      this.finished = false;
+      this.error = false;
+      this.getTableData();
+    },
+    showError(e) {
+      // 401 已由请求拦截器统一处理
+      if (e && e.isAuthError) return
+      const message = (e && e.message ? e.message : String(e || '')).replace('Error:', '').trim() || '操作失败，请稍后重试'
+      Dialog.alert({ title: '提示', message })
     },
     showSignBut(data) {
       this.nba = data.nda;
       this.fid = data.fid;
       this.nbaShow = true;
-      console.log(data);
     },
     validator(val) {
       if(this.newpassword !== val) {
@@ -323,22 +336,14 @@ export default {
       // return /1\d{10}/.test(val);
     },
     onSubmit(values) {
+      if (this.submitting) return
+      this.submitting = true
+      // 身份由专家令牌确定，不再提交 id；密码原样提交，不修剪
       expertpasswordupd({
-        "id": Number(sessionStorage.getItem("uid")),
         "passwordOld": values.passwordOld,
         "passwordNew": values.passwordNew,
-      }).then(r => {
-          console.log(r)
-          if(r.code !== 0) {
-            console.log(r.msg)
-            Dialog.alert({
-              title: '提示',
-              message: r.msg,
-            }).then(() => {
-              // on close
-            });
-            return
-          }
+      }).then(() => {
+          this.submitting = false
           Dialog.alert({
               title: '提示',
               message: '修改成功',
@@ -348,24 +353,18 @@ export default {
             });
             this.pswShow = false;
       })
-      .catch((r) => {
-        Dialog.alert({
-              title: '提示',
-              message: r,
-            }).then(() => {
-              // on close
-            });
+      .catch((e) => {
+        this.submitting = false
+        this.showError(e)
       });
     },
     confirmRead(){
+      if (this.submitting) return
+      this.submitting = true
       expertcommitment({
-        "id": Number(sessionStorage.getItem("uid")),
         "commitment": '1',
-      }).then(r => {
-          console.log(r)
-          if(r.code !== 0) {
-            return
-          }
+      }).then(() => {
+          this.submitting = false
           this.commitmentSHow = false;
           if(sessionStorage.getItem('ifupdpassword') === '0'){
             this.pswShow = true;
@@ -373,9 +372,11 @@ export default {
             this.expertreadyInfoFun()
           }
       })
-      .catch(() => {});
+      .catch(() => { this.submitting = false });
     },
     examineFun(stste) {
+      if (this.submitting) return
+      this.submitting = true
       expertconfirm({
         "ids": [this.dialogData.id],
         "status": stste,
@@ -385,18 +386,11 @@ export default {
         "bankNumber": this.dialogData.bankNumber,
         "expertPhone": this.dialogData.expertPhone,
         "expertEmail": this.dialogData.expertEmail,
-        "uuid": sessionStorage.getItem("uuid"),
       }).then(r => {
-          console.log(r)
-          if(r.code !== 0) {
-            return
-          }
-          this.tableData[this.dialogDataIndex].status = stste;
+          this.submitting = false
           this.confirmShow = false;
-          this.page = 0;
-          this.tableData = [];
-          this.getTableData();
-          if(stste === '已确认') {
+          this.reloadTable();
+          if(r.msg && stste === '已确认') {
             Dialog.alert({
               title: '提示',
               message: r.msg,
@@ -405,15 +399,13 @@ export default {
             });
           }
       })
-      .catch((r) => {
-        let msg = r.toString()
-        msg = msg.replace('Error:', '')
-              Dialog.alert({
-              title: '提示',
-              message: msg,
-            }).then(() => {
-              this.confirmShow = false;
-            });
+      .catch((e) => {
+        this.submitting = false
+        if (e && e.isAuthError) return
+        this.showError(e)
+        // 业务失败不代表成功，刷新列表以核对最新状态
+        this.confirmShow = false;
+        this.reloadTable();
       });
     },
     onBeforeClose(a, done){
@@ -441,7 +433,6 @@ export default {
       }
     },
     confirmBut(data, state, index) {
-      console.log(data)
       this.msg = '';
       this.dialogData = data;
       this.dialogDataIndex = index;
@@ -459,47 +450,29 @@ export default {
         "status": "",
         "page": this.page,
         "pageSize": 10,
-        "uuid": sessionStorage.getItem("uuid"),
       }).then(r => {
-          console.log(r)
-          if(r.code !== 0) {
-            this.page --;
-            this.loading = false;
-            this.error = true;
-            return
-          }
-          if(!r.data.list) {
-            this.page --;
-            this.loading = false;
-            this.error = true;
-            return
-          }
-          this.tableData = [...this.tableData,...r.data.list];
-           // 加载状态结束
+          const list = (r.data && Array.isArray(r.data.list)) ? r.data.list : []
+          this.tableData = [...this.tableData, ...list];
+          // 加载状态结束
           this.loading = false;
-
-          // 数据全部加载完成
-          if (this.tableData.length >= r.data.datacount) {
+          // 数据全部加载完成（业务成功但无数据时显示“暂无记录”）
+          if (!list.length || this.tableData.length >= Number(r.data && r.data.datacount || 0)) {
             this.finished = true;
           }
-        // sessionStorage.setItem("uid",r.data.uid)
-        // this.$router.push({ path:  '/' })
       })
-      .catch(() => {});
+      .catch(() => {
+        // 业务失败/网络失败/401 不能当作空列表
+        this.page --;
+        this.loading = false;
+        this.error = true;
+      });
     },
     go(){
       this.$router.push({ path: '/article1' })
     },
     expertreadyInfoFun(){
-      expertreadyInfo({
-        "id": Number(sessionStorage.getItem("uid")),
-        "uuid": sessionStorage.getItem("uuid"),
-      }).then(r => {
-          console.log(r)
-          if(r.code !== 0) {
-            return
-          }
-          if(r.data.ifConfirm === 0) {
+      expertreadyInfo({}).then(r => {
+          if(r.data && r.data.ifConfirm === 0) {
             this.userObj = r.data;
             // 在数据源头去掉手机号中的所有空格
             if(this.userObj.expertPhone) {
@@ -512,7 +485,7 @@ export default {
     },
     confirmUserInfor() {
       if(this.userObj.expertCollege === '医学院') {
-        if(this.dialogData.bankNumber === '') {
+        if(!this.userObj.bankNumber || this.userObj.bankNumber.trim() === '') {
           Dialog.alert({
               title: '提示',
               message: '银行卡号不能为空',
@@ -521,7 +494,7 @@ export default {
             });
             return
         }
-        if(this.userObj.bankName === '') {
+        if(!this.userObj.bankName || this.userObj.bankName.trim() === '') {
           Dialog.alert({
               title: '提示',
               message: '开户行不能为空',
@@ -531,7 +504,7 @@ export default {
             return
         }
       }
-      if(this.userObj.expertPhone === '' || this.userObj.expertPhone.trim() === '') {
+      if(!this.userObj.expertPhone || this.userObj.expertPhone.trim() === '') {
           Dialog.alert({
               title: '提示',
               message: '手机号不能为空',
@@ -541,7 +514,6 @@ export default {
             return
         }
         let myreg = /^[1][3456789][0-9]{9}$/;
-        console.log(this.userObj.expertPhone)
         if (!myreg.test(this.userObj.expertPhone)) {
             Dialog.alert({
               title: '提示',
@@ -551,7 +523,7 @@ export default {
             });
             return
         }
-        if(this.userObj.expertEmail === '' || this.userObj.expertEmail.trim() === '') {
+        if(!this.userObj.expertEmail || this.userObj.expertEmail.trim() === '') {
           Dialog.alert({
               title: '提示',
               message: '邮箱不能为空',
@@ -560,28 +532,23 @@ export default {
             });
             return
         }
+      if (this.submitting) return
+      this.submitting = true
       expertreadyInfoConfirm({
         "bankName": this.userObj.bankName,
         "bankNumber": this.userObj.bankNumber,
         "expertPhone": this.userObj.expertPhone,
         "expertEmail": this.userObj.expertEmail,
-        id: Number(sessionStorage.getItem("uid")),
-        "uuid": sessionStorage.getItem("uuid"),
-      }).then(r => {
-          console.log(r)
-          if(r.code !== 0) {
-            return
-          }
-          this.page = 0;
-          this.getTableData();
+      }).then(() => {
+          this.submitting = false
           this.userInforShow = false;
+          this.reloadTable();
       })
-      .catch(() => {});
+      .catch(() => { this.submitting = false });
       
     }
   },
   mounted(){
-    console.log(sessionStorage.getItem("commitment"))
     this.commitment = sessionStorage.getItem("commitment")
     if(sessionStorage.getItem('ifupdpassword') === '0'){
       this.pswShow = true;
