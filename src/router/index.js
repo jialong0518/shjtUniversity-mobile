@@ -68,9 +68,14 @@ const myRouter = createRouter()
 //   routes
 // })
 
-const history = window.sessionStorage
-history.clear()
-let historyCount = history.getItem('count') * 1 || 0
+// 页面切换方向记录只保存在内存中，不能放在 sessionStorage 中再 clear()，
+// 否则每次刷新/重新加载页面都会把登录写入的 token、uid 等会话一起清空
+const historyMap = new Map()
+const history = {
+  getItem: key => (historyMap.has(key) ? String(historyMap.get(key)) : null),
+  setItem: (key, val) => historyMap.set(key, val)
+}
+let historyCount = 0
 history.setItem('/', 0)
 
 myRouter.beforeEach((to, from, next) => {
