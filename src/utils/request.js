@@ -4,9 +4,8 @@ import router from '@/router'
 
 // create an axios instance
 const service = axios.create({
-  // baseURL: process.env.VUE_APP_BASE_API, // url = base url + request url
-  // baseURL: 'https://mob.hexntc.com',
-  baseURL: 'https://expert.sjtu.edu.cn',
+  // 测试/正式域名由 .env.staging / .env.production 中的 VUE_APP_HOST 决定
+  baseURL: process.env.VUE_APP_HOST,
   // withCredentials: true, // send cookies when cross-domain requests
   timeout: 5000 // request timeout
 })
