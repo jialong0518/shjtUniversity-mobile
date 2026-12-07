@@ -68,8 +68,8 @@ const myRouter = createRouter()
 //   routes
 // })
 
-// 页面切换方向记录只保存在内存中，不能放在 sessionStorage 中再 clear()，
-// 否则每次刷新/重新加载页面都会把登录写入的 token、uid 等会话一起清空
+// 页面切换方向记录只保存在内存中（会话的清空统一在 utils/permission.js 中处理），
+// 不再借用 sessionStorage 存放
 const historyMap = new Map()
 const history = {
   getItem: key => (historyMap.has(key) ? String(historyMap.get(key)) : null),
